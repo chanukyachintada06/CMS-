@@ -1,0 +1,516 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Bold,
+  Code,
+  Eye,
+  FileCode2,
+  ImagePlus,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  Pencil,
+  Quote,
+  Strikethrough,
+  Underline,
+  X,
+} from 'lucide-react';
+import { uploadBlogMediaToB2 } from '@/lib/b2';
+import { getErrorMessage, uploadPublicPortfolioAsset } from '@/lib/supabase';
+import {
+  extractPlainTextFromBlog,
+  isLikelyHtml,
+  markdownToBlogHtml,
+  sanitizeBlogHtml,
+} from '@/utils/blogContent';
+import { useComposer } from '@/context/ComposerContext';
+import { EnhanceWithAiControl } from '@/components/EnhanceWithAiControl';
+
+type FontChoice = 'sans' | 'serif' | 'mono';
+
+interface BlogRichEditorProps {
+  value: string;
+  onChange: (nextHtml: string) => void;
+  postTitle?: string;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function normalizeInitialHtml(raw: string): string {
+  if (!raw.trim()) return '';
+  return isLikelyHtml(raw) ? raw : markdownToBlogHtml(raw);
+}
+
+export function BlogRichEditor({
+  value,
+  onChange,
+  postTitle,
+}: BlogRichEditorProps) {
+  const { pushToast } = useComposer();
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const savedRangeRef = useRef<Range | null>(null);
+  const lastSyncedValueRef = useRef<string>('');
+
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [fontChoice, setFontChoice] = useState<FontChoice>('sans');
+  const [uploadingImage, setUploadingImage] = useState(false);
+
+  // Hyperlink modal state
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkText, setLinkText] = useState('');
+  const [linkUrl, setLinkUrl] = useState('https://');
+
+  // Sync external value updates (loading a post, New Draft, or Enhance with AI apply)
+  useEffect(() => {
+    const normalized = normalizeInitialHtml(value);
+    const fontMatch = normalized.match(/data-font="(sans|serif|mono)"/i);
+    if (fontMatch && fontMatch[1]) {
+      setFontChoice(fontMatch[1].toLowerCase() as FontChoice);
+    } else if (!value.trim()) {
+      setFontChoice('sans');
+    }
+
+    if (editorRef.current && normalized !== lastSyncedValueRef.current) {
+      editorRef.current.innerHTML = normalized;
+      lastSyncedValueRef.current = normalized;
+    }
+  }, [value]);
+
+  const emitEditorChange = () => {
+    if (!editorRef.current) return;
+    const rawHtml = editorRef.current.innerHTML;
+    lastSyncedValueRef.current = rawHtml;
+    onChange(rawHtml);
+  };
+
+  const saveSelection = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !editorRef.current) return;
+    const range = sel.getRangeAt(0);
+    if (editorRef.current.contains(range.commonAncestorContainer)) {
+      savedRangeRef.current = range.cloneRange();
+    }
+  };
+
+  const restoreSelection = () => {
+    if (!editorRef.current) return;
+    editorRef.current.focus();
+    const sel = window.getSelection();
+    if (!sel) return;
+    if (savedRangeRef.current) {
+      sel.removeAllRanges();
+      sel.addRange(savedRangeRef.current);
+    }
+  };
+
+  const runExec = (command: string, commandValue?: string) => {
+    if (mode !== 'edit') setMode('edit');
+    restoreSelection();
+    document.execCommand(command, false, commandValue);
+    saveSelection();
+    emitEditorChange();
+  };
+
+  const handleBlockFormat = (tag: 'p' | 'h1' | 'h2' | 'h3' | 'blockquote') => {
+    runExec('formatBlock', tag === 'p' ? 'P' : tag.toUpperCase());
+  };
+
+  const handleFontChange = (nextFont: FontChoice) => {
+    setFontChoice(nextFont);
+    if (!editorRef.current) return;
+
+    const sel = window.getSelection();
+    const hasSelectedText =
+      sel &&
+      sel.rangeCount > 0 &&
+      !sel.getRangeAt(0).collapsed &&
+      editorRef.current.contains(sel.getRangeAt(0).commonAncestorContainer);
+
+    if (hasSelectedText && sel) {
+      const selectedText = sel.toString();
+      const html = `<span class="blog-font-${nextFont}" data-font="${nextFont}">${escapeHtml(selectedText)}</span>`;
+      document.execCommand('insertHTML', false, html);
+      emitEditorChange();
+      return;
+    }
+
+    // Apply article-level font wrapper on root HTML so portfolio preserves it
+    const inner = editorRef.current.innerHTML
+      .replace(/^<div[^>]*data-font="(?:sans|serif|mono)"[^>]*>([\s\S]*)<\/div>$/i, '$1');
+    const wrapped = `<div class="blog-font-${nextFont}" data-font="${nextFont}">${inner || '<p><br></p>'}</div>`;
+    editorRef.current.innerHTML = wrapped;
+    lastSyncedValueRef.current = wrapped;
+    onChange(wrapped);
+  };
+
+  const handleInsertInlineCode = () => {
+    restoreSelection();
+    const sel = window.getSelection();
+    const text = sel?.toString().trim() || 'code';
+    document.execCommand(
+      'insertHTML',
+      false,
+      `<code>${escapeHtml(text)}</code>&nbsp;`
+    );
+    emitEditorChange();
+  };
+
+  const handleInsertCodeBlock = () => {
+    restoreSelection();
+    const sel = window.getSelection();
+    const text = sel?.toString().trim() || '// code snippet';
+    document.execCommand(
+      'insertHTML',
+      false,
+      `<pre><code>${escapeHtml(text)}</code></pre><p><br></p>`
+    );
+    emitEditorChange();
+  };
+
+  const openLinkModal = () => {
+    saveSelection();
+    const sel = window.getSelection();
+    const selected = sel?.toString().trim() || '';
+    setLinkText(selected);
+    setLinkUrl('https://');
+    setLinkModalOpen(true);
+  };
+
+  const handleConfirmLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanUrl = linkUrl.trim();
+    if (!/^https?:\/\/|^\/(?!\/)/i.test(cleanUrl)) {
+      pushToast('error', 'Enter a valid http://, https://, or relative URL.');
+      return;
+    }
+    const label = linkText.trim() || cleanUrl;
+    setLinkModalOpen(false);
+    restoreSelection();
+    document.execCommand(
+      'insertHTML',
+      false,
+      `<a href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>&nbsp;`
+    );
+    emitEditorChange();
+  };
+
+  const handleInlineImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingImage(true);
+    let imageUrl = '';
+    let viaB2 = false;
+
+    try {
+      const b2Res = await uploadBlogMediaToB2(file, 'inline');
+      imageUrl = b2Res.url;
+      viaB2 = true;
+    } catch {
+      try {
+        imageUrl = await uploadPublicPortfolioAsset(file, 'blog');
+      } catch (fallbackErr) {
+        pushToast('error', getErrorMessage(fallbackErr, 'Image upload failed.'));
+        setUploadingImage(false);
+        return;
+      }
+    }
+
+    const altText = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+    if (mode !== 'edit') setMode('edit');
+    restoreSelection();
+    document.execCommand(
+      'insertHTML',
+      false,
+      `<p><img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(altText)}" draggable="false" /></p><p><br></p>`
+    );
+    emitEditorChange();
+    pushToast(
+      'success',
+      viaB2
+        ? 'Inserted image uploaded to Backblaze B2.'
+        : 'Inserted image via Supabase Storage fallback (configure B2 in Profile & Security for Backblaze).'
+    );
+    setUploadingImage(false);
+  };
+
+  const toolbarBtnClass =
+    'cms-btn-secondary inline-flex h-7 w-7 items-center justify-center rounded text-xs disabled:opacity-40';
+
+  const previewHtml = sanitizeBlogHtml(value);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+          Article Content (Rich Text Editor)
+        </label>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setMode('edit')}
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium ${
+              mode === 'edit' ? 'cms-tab-active' : 'cms-tab'
+            }`}
+          >
+            <Pencil className="h-3 w-3" aria-hidden="true" />
+            <span>Write</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('preview')}
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium ${
+              mode === 'preview' ? 'cms-tab-active' : 'cms-tab'
+            }`}
+          >
+            <Eye className="h-3 w-3" aria-hidden="true" />
+            <span>Live Preview</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Formatting Toolbar */}
+      {mode === 'edit' && (
+        <div className="cms-surface-subtle flex flex-wrap items-center gap-1.5 rounded-t-lg px-2.5 py-2 border-b-0">
+          <select
+            value={fontChoice}
+            onChange={(e) => handleFontChange(e.target.value as FontChoice)}
+            aria-label="Article font family"
+            className="cms-input h-7 rounded px-2 font-mono text-[11px]"
+          >
+            <option value="sans">Font: Sans</option>
+            <option value="serif">Font: Serif</option>
+            <option value="mono">Font: Mono</option>
+          </select>
+
+          <select
+            defaultValue="p"
+            onChange={(e) => {
+              handleBlockFormat(e.target.value as 'p' | 'h1' | 'h2' | 'h3');
+              e.target.value = 'p';
+            }}
+            aria-label="Heading level"
+            className="cms-input h-7 rounded px-2 font-mono text-[11px]"
+          >
+            <option value="p">Paragraph</option>
+            <option value="h1">Heading 1</option>
+            <option value="h2">Heading 2</option>
+            <option value="h3">Heading 3</option>
+          </select>
+
+          <span className="mx-0.5 h-4 w-px bg-zinc-300 dark:bg-white/15" aria-hidden="true" />
+
+          <button
+            type="button"
+            title="Bold"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runExec('bold')}
+            className={toolbarBtnClass}
+          >
+            <Bold className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Italic"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runExec('italic')}
+            className={toolbarBtnClass}
+          >
+            <Italic className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Underline"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runExec('underline')}
+            className={toolbarBtnClass}
+          >
+            <Underline className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Strikethrough"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runExec('strikeThrough')}
+            className={toolbarBtnClass}
+          >
+            <Strikethrough className="h-3.5 w-3.5" />
+          </button>
+
+          <span className="mx-0.5 h-4 w-px bg-zinc-300 dark:bg-white/15" aria-hidden="true" />
+
+          <button
+            type="button"
+            title="Bullet List"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runExec('insertUnorderedList')}
+            className={toolbarBtnClass}
+          >
+            <List className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Numbered List"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runExec('insertOrderedList')}
+            className={toolbarBtnClass}
+          >
+            <ListOrdered className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Blockquote"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => handleBlockFormat('blockquote')}
+            className={toolbarBtnClass}
+          >
+            <Quote className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Inline Code"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleInsertInlineCode}
+            className={toolbarBtnClass}
+          >
+            <Code className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Code Block"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleInsertCodeBlock}
+            className={toolbarBtnClass}
+          >
+            <FileCode2 className="h-3.5 w-3.5" />
+          </button>
+
+          <span className="mx-0.5 h-4 w-px bg-zinc-300 dark:bg-white/15" aria-hidden="true" />
+
+          <button
+            type="button"
+            title="Insert Hyperlink"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={openLinkModal}
+            className={toolbarBtnClass}
+          >
+            <Link2 className="h-3.5 w-3.5" />
+          </button>
+
+          <label
+            title="Insert Image (Backblaze B2)"
+            onMouseDown={() => saveSelection()}
+            className="cms-btn-secondary inline-flex h-7 cursor-pointer items-center gap-1 rounded px-2 text-[11px] font-medium"
+          >
+            <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{uploadingImage ? 'Uploading...' : 'Image'}</span>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              disabled={uploadingImage}
+              onChange={handleInlineImageUpload}
+              className="hidden"
+            />
+          </label>
+        </div>
+      )}
+
+      {/* Hyperlink Modal */}
+      {linkModalOpen && (
+        <div className="cms-surface-subtle rounded-lg p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+              Insert Hyperlink
+            </span>
+            <button
+              type="button"
+              onClick={() => setLinkModalOpen(false)}
+              className="text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input
+              type="text"
+              value={linkText}
+              onChange={(e) => setLinkText(e.target.value)}
+              placeholder="Anchor label text"
+              className="cms-input rounded-md px-2.5 py-1.5 text-xs"
+            />
+            <input
+              type="url"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="https://example.com"
+              className="cms-input rounded-md px-2.5 py-1.5 font-mono text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setLinkModalOpen(false)}
+              className="cms-btn-secondary rounded-md px-2.5 py-1 text-[11px]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmLink}
+              className="cms-btn-primary rounded-md px-3 py-1 text-[11px] font-semibold"
+            >
+              Insert Link
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Editable Surface or Live Preview */}
+      {mode === 'edit' ? (
+        <div
+          ref={editorRef}
+          contentEditable
+          suppressContentEditableWarning
+          onInput={emitEditorChange}
+          onBlur={saveSelection}
+          onKeyUp={saveSelection}
+          onMouseUp={saveSelection}
+          aria-label="Rich blog article editor"
+          className={`cms-input blog-prose blog-font-${fontChoice} min-h-[280px] max-h-[520px] overflow-y-auto rounded-b-lg p-4 text-sm focus:outline-none`}
+        />
+      ) : (
+        <div
+          className={`cms-surface-subtle blog-prose blog-font-${fontChoice} min-h-[280px] max-h-[520px] overflow-y-auto rounded-lg p-5`}
+          dangerouslySetInnerHTML={{
+            __html:
+              previewHtml ||
+              '<p class="text-zinc-400">Nothing written yet. Switch to Write to begin drafting.</p>',
+          }}
+        />
+      )}
+
+      {/* Enhance with AI */}
+      <EnhanceWithAiControl
+        value={extractPlainTextFromBlog(value)}
+        fieldContext={`Technical blog article content (preserve structure and clarity)${postTitle ? ` titled "${postTitle}"` : ''}`}
+        defaultTone="technical"
+        onApply={(enhancedText) => {
+          const nextHtml = sanitizeBlogHtml(enhancedText);
+          lastSyncedValueRef.current = nextHtml;
+          if (editorRef.current) {
+            editorRef.current.innerHTML = nextHtml;
+          }
+          onChange(nextHtml);
+        }}
+      />
+    </div>
+  );
+}

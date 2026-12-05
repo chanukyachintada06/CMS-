@@ -1,0 +1,10 @@
+project_id = "bxjwkdkcklkrgpvfoqiy"
+
+[functions.submit-message]
+verify_jwt = false
+
+[functions.enhance-content]
+verify_jwt = false
+
+[functions.b2-storage]
+verify_jwt = false

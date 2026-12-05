@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    {
+      "source": "/media/b2/:path*",
+      "destination": "https://bxjwkdkcklkrgpvfoqiy.supabase.co/functions/v1/b2-storage/:path*"
+    },
+    {
+      "source": "/media/:path*",
+      "destination": "https://bxjwkdkcklkrgpvfoqiy.supabase.co/storage/v1/object/public/portfolio-assets/:path*"
+    },
+    {
+      "source": "/((?!media/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
