@@ -11,17 +11,32 @@ import type {
 
 export * from '@/types/portfolio';
 
-export const SUPABASE_PROJECT_ID = 'bxjwkdkcklkrgpvfoqiy';
+export const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').trim();
 
-export const SUPABASE_URL =
-  import.meta.env.VITE_SUPABASE_URL || 'https://bxjwkdkcklkrgpvfoqiy.supabase.co';
+export const SUPABASE_ANON_KEY = (
+  import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+).trim();
 
-export const SUPABASE_ANON_KEY =
-  import.meta.env.VITE_SUPABASE_ANON_KEY ||
-  'sb_publishable_mVLbBH3Frhu3GRcIUzYmMw_xwbtWCrG';
+export const SUPABASE_PROJECT_ID = (() => {
+  if (!SUPABASE_URL) return '';
+  try {
+    return new URL(SUPABASE_URL).hostname.split('.')[0] || '';
+  } catch {
+    return '';
+  }
+})();
 
-export const TURNSTILE_SITE_KEY =
-  import.meta.env.VITE_TURNSTILE_SITE_KEY || '0x4AAAAAAGYn9R18d1Wo6q19';
+export const TURNSTILE_SITE_KEY = (
+  import.meta.env.VITE_TURNSTILE_SITE_KEY || ''
+).trim();
+
+export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+
+if (!isSupabaseConfigured && typeof console !== 'undefined') {
+  console.error(
+    '[Supabase] Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY environment variables.'
+  );
+}
 
 export function getErrorMessage(err: unknown, fallback = 'Operation failed.'): string {
   if (err instanceof Error && err.message) {
@@ -115,12 +130,16 @@ export async function uploadPublicPortfolioAsset(
   return data.publicUrl;
 }
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-  },
-});
+export const supabase = createClient(
+  SUPABASE_URL || 'https://placeholder.supabase.co',
+  SUPABASE_ANON_KEY || 'missing-anon-key',
+  {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+    },
+  }
+);
 
 export const DEFAULT_SITE_SECTIONS: SiteSection[] = [
   {
@@ -457,7 +476,9 @@ export function createDefaultSeoSettings(scopeKey = 'global'): import('@/types/p
       ? ['Chanukya Chintada Blog', 'Engineering Notes', 'Distributed Systems', 'Cybersecurity']
       : ['Chanukya Chintada', 'Staff Systems Engineer', 'Full-Stack Engineer', 'Distributed Systems'],
     og_image: null,
-    canonical_base_url: 'https://www.chanukyachintada.xyz',
+    canonical_base_url:
+      (import.meta.env.VITE_CANONICAL_BASE_URL || '').trim() ||
+      'https://www.chanukyachintada.xyz',
     google_site_verification: null,
     bing_site_verification: null,
     robots_index: true,

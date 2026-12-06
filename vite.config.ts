@@ -5,23 +5,23 @@ import { defineConfig, loadEnv } from 'vite';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, '');
-  const supabaseUrl = (
-    env.VITE_SUPABASE_URL || 'https://bxjwkdkcklkrgpvfoqiy.supabase.co'
-  ).replace(/\/+$/, '');
+  const supabaseUrl = (env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
 
-  const mediaProxy = {
-    '/media/b2': {
-      target: `${supabaseUrl}/functions/v1/b2-storage`,
-      changeOrigin: true,
-      rewrite: (reqPath: string) =>
-        `?key=${encodeURIComponent(reqPath.replace(/^\/media\/b2\//, ''))}`,
-    },
-    '/media': {
-      target: `${supabaseUrl}/storage/v1/object/public/portfolio-assets`,
-      changeOrigin: true,
-      rewrite: (reqPath: string) => reqPath.replace(/^\/media/, ''),
-    },
-  };
+  const mediaProxy = supabaseUrl
+    ? {
+        '/media/b2': {
+          target: `${supabaseUrl}/functions/v1/b2-storage`,
+          changeOrigin: true,
+          rewrite: (reqPath: string) =>
+            `?key=${encodeURIComponent(reqPath.replace(/^\/media\/b2\//, ''))}`,
+        },
+        '/media': {
+          target: `${supabaseUrl}/storage/v1/object/public/portfolio-assets`,
+          changeOrigin: true,
+          rewrite: (reqPath: string) => reqPath.replace(/^\/media/, ''),
+        },
+      }
+    : undefined;
 
   return {
     plugins: [react(), tailwindcss()],
