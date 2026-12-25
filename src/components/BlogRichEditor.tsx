@@ -22,6 +22,7 @@ import type { AiEnhanceTone } from '@/lib/ai';
 import {
   LINK_PLATFORM_OPTIONS,
   detectLinkPlatform,
+  hydrateExternalLinkLogos,
   type LinkPlatformId,
 } from '@/lib/linkPlatforms';
 import { getErrorMessage, uploadPublicPortfolioAsset } from '@/lib/supabase';
@@ -85,6 +86,7 @@ export function BlogRichEditor({
 }: BlogRichEditorProps) {
   const { pushToast } = useComposer();
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
   const lastSyncedValueRef = useRef<string>('');
 
@@ -116,6 +118,11 @@ export function BlogRichEditor({
       lastSyncedValueRef.current = normalized;
     }
   }, [value]);
+
+  useEffect(() => {
+    if (mode !== 'preview' || !previewRef.current) return;
+    hydrateExternalLinkLogos(previewRef.current);
+  }, [mode, value]);
 
   const emitEditorChange = () => {
     if (!editorRef.current) return;
@@ -712,7 +719,8 @@ export function BlogRichEditor({
           className={`cms-input blog-prose blog-font-${fontChoice} ${minHeightClass} max-h-[520px] overflow-y-auto rounded-b-lg p-4 text-sm focus:outline-none`}
         />
       ) : (
-        <div
+          <div
+          ref={previewRef}
           className={`cms-surface-subtle blog-prose blog-font-${fontChoice} ${minHeightClass} max-h-[520px] overflow-y-auto rounded-lg p-5`}
           dangerouslySetInnerHTML={{
             __html:
