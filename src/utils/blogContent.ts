@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { detectLinkPlatform } from '@/lib/linkPlatforms';
 
 const ALLOWED_BLOG_TAGS = [
   'h1',
@@ -39,6 +40,7 @@ const ALLOWED_BLOG_ATTR = [
   'class',
   'data-font',
   'data-bullet',
+  'data-platform',
   'start',
   'type',
   'draggable',
@@ -192,6 +194,11 @@ export function sanitizeBlogHtml(dirtyHtml: string): string {
     } else {
       anchor.setAttribute('target', '_blank');
       anchor.setAttribute('rel', 'noopener noreferrer');
+      if (/^https?:\/\//i.test(href)) {
+        const platform = detectLinkPlatform(href, anchor.getAttribute('data-platform'));
+        anchor.setAttribute('data-platform', platform);
+        anchor.classList.add('blog-ext-link');
+      }
     }
   });
   doc.querySelectorAll('img').forEach((img) => {

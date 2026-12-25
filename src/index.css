@@ -460,6 +460,38 @@
   text-underline-offset: 3px;
 }
 
+.blog-prose a.blog-ext-link::before {
+  content: "\2197";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 0.28rem;
+  padding: 0.03rem 0.26rem;
+  border-radius: 0.25rem;
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.65em;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.blog-prose a.blog-ext-link[data-platform="github"]::before { content: "GH"; }
+.blog-prose a.blog-ext-link[data-platform="linkedin"]::before { content: "in"; }
+.blog-prose a.blog-ext-link[data-platform="tryhackme"]::before { content: "THM"; }
+.blog-prose a.blog-ext-link[data-platform="hackthebox"]::before { content: "HTB"; }
+.blog-prose a.blog-ext-link[data-platform="springer"]::before { content: "SP"; }
+.blog-prose a.blog-ext-link[data-platform="doi"]::before { content: "DOI"; }
+.blog-prose a.blog-ext-link[data-platform="youtube"]::before { content: "YT"; }
+.blog-prose a.blog-ext-link[data-platform="x"]::before { content: "X"; }
+.blog-prose a.blog-ext-link[data-platform="orcid"]::before { content: "iD"; }
+.blog-prose a.blog-ext-link[data-platform="medium"]::before { content: "M"; }
+.blog-prose a.blog-ext-link[data-platform="credly"]::before { content: "CR"; }
+.blog-prose a.blog-ext-link[data-platform="cloudflare"]::before { content: "CF"; }
+.blog-prose a.blog-ext-link[data-platform="live"]::before { content: "LIVE"; }
+
 .blog-prose img {
   display: block;
   max-width: 100%;

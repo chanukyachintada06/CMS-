@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import { uploadBlogMediaToB2 } from '@/lib/b2';
 import type { AiEnhanceTone } from '@/lib/ai';
+import {
+  LINK_PLATFORM_OPTIONS,
+  detectLinkPlatform,
+  type LinkPlatformId,
+} from '@/lib/linkPlatforms';
 import { getErrorMessage, uploadPublicPortfolioAsset } from '@/lib/supabase';
 import {
   extractPlainTextFromBlog,
@@ -94,6 +99,7 @@ export function BlogRichEditor({
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkText, setLinkText] = useState('');
   const [linkUrl, setLinkUrl] = useState('https://');
+  const [linkPlatform, setLinkPlatform] = useState<'auto' | LinkPlatformId>('auto');
 
   // Sync external value updates (loading a post, New Draft, or Enhance with AI apply)
   useEffect(() => {
@@ -295,6 +301,7 @@ export function BlogRichEditor({
     const selected = sel?.toString().trim() || '';
     setLinkText(selected);
     setLinkUrl('https://');
+    setLinkPlatform('auto');
     setLinkModalOpen(true);
   };
 
@@ -306,12 +313,19 @@ export function BlogRichEditor({
       return;
     }
     const label = linkText.trim() || cleanUrl;
+    const isExternal = /^https?:\/\//i.test(cleanUrl);
+    const resolvedPlatform = isExternal
+      ? detectLinkPlatform(cleanUrl, linkPlatform === 'auto' ? null : linkPlatform)
+      : '';
+    const extraAttrs = isExternal
+      ? ` data-platform="${escapeHtml(resolvedPlatform)}" class="blog-ext-link"`
+      : '';
     setLinkModalOpen(false);
     restoreSelection();
     document.execCommand(
       'insertHTML',
       false,
-      `<a href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>&nbsp;`
+      `<a href="${escapeHtml(cleanUrl)}" target="_blank" rel="noopener noreferrer"${extraAttrs}>${escapeHtml(label)}</a>&nbsp;`
     );
     emitEditorChange();
   };
@@ -635,7 +649,7 @@ export function BlogRichEditor({
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-3">
             <input
               type="text"
               value={linkText}
@@ -650,6 +664,18 @@ export function BlogRichEditor({
               placeholder="https://example.com"
               className="cms-input rounded-md px-2.5 py-1.5 font-mono text-xs"
             />
+            <select
+              value={linkPlatform}
+              onChange={(e) => setLinkPlatform(e.target.value as 'auto' | LinkPlatformId)}
+              aria-label="Platform logo badge"
+              className="cms-input rounded-md px-2.5 py-1.5 text-xs"
+            >
+              {LINK_PLATFORM_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="flex justify-end gap-2">
             <button
