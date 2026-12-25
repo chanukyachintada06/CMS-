@@ -130,6 +130,28 @@ export async function uploadPublicPortfolioAsset(
   return data.publicUrl;
 }
 
+export const CMS_AUTH_STORAGE_KEY = 'chanukya-cms-auth-session';
+export const CMS_TAB_CLOSED_KEY = 'chanukya-cms-tab-closed';
+
+// Purge legacy persistent localStorage Supabase tokens so Chrome profile sync
+// cannot carry an older CMS session across devices.
+if (typeof window !== 'undefined') {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage access errors in restricted browsing modes
+  }
+}
+
 export const supabase = createClient(
   SUPABASE_URL || 'https://placeholder.supabase.co',
   SUPABASE_ANON_KEY || 'missing-anon-key',
@@ -137,6 +159,9 @@ export const supabase = createClient(
     auth: {
       persistSession: true,
       autoRefreshToken: true,
+      detectSessionInUrl: true,
+      storage: typeof window !== 'undefined' ? window.sessionStorage : undefined,
+      storageKey: CMS_AUTH_STORAGE_KEY,
     },
   }
 );
@@ -302,6 +327,15 @@ export const DEFAULT_LEGAL_DOCUMENTS: LegalDocument[] = [
       'Third-party infrastructure processors and strict non-disclosure standards for inquiry data.',
     content:
       '## Strict Non-Disclosure\nPersonal details and private attachments sent through this portfolio are never sold to third parties, data brokers, or advertising networks.\n\n## Infrastructure Service Providers\nTo operate reliably and prevent automated abuse, this site relies on strictly scoped infrastructure providers:\n- Supabase: Encrypted database persistence and private bucket storage for inquiry messages and attachments.\n- Cloudflare Turnstile: Privacy-preserving human verification prior to form submission.\n\n## Legal Compliance\nInformation may be disclosed only if strictly required to comply with applicable law, valid legal process, or to protect against active security abuse targeting this site.',
+    is_published: true,
+  },
+  {
+    slug: 'email-notifications-policy',
+    title: 'Email Notifications Policy',
+    subtitle:
+      'Double opt-in consent, Resend email delivery, one-click unsubscribe, and subscriber data retention.',
+    content:
+      '## Subscription Consent & Double Opt-In\nYou will only receive blog alert emails if you explicitly provide your name and email address, accept all required policies, complete human verification, and click the confirmation link sent to your inbox.\n\n## What Emails We Send\n- One-time subscription confirmation email to verify you own the inbox\n- Occasional article alerts when a new published blog post has subscriber notifications enabled\n- No third-party promotions, affiliate blasts, or automated marketing drips\n\n## Delivery Infrastructure\nEmail delivery is processed securely through **Resend** using authenticated sending domains (SPF, DKIM, and DMARC). Your email address is never sold, rented, or shared with advertisers.\n\n## One-Click Unsubscribe\nEvery confirmation and article alert email includes a signed one-click **Unsubscribe** link (`List-Unsubscribe` header supported). Unsubscribing immediately marks your record inactive and halts all future alerts.\n\n## Data Retention & Deletion\nSubscriber records retain your name, email address, subscription status, and timestamped policy consent strictly for compliance and delivery verification. You may request permanent deletion anytime via the Compose Mail tool on this portfolio.',
     is_published: true,
   },
 ];

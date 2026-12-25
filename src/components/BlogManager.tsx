@@ -39,12 +39,14 @@ import {
 import { uploadBlogMediaToB2 } from '@/lib/b2';
 import { extractPlainTextFromBlog, sanitizeBlogHtml } from '@/utils/blogContent';
 import { generateBlogPostSeo } from '@/utils/seoGenerator';
+import { syncLinkedSkillsByName } from '@/lib/skillGraph';
 import { toMaskedMediaUrl } from '@/utils/mediaUrl';
 import { useComposer } from '@/context/ComposerContext';
 import { usePortfolio } from '@/context/PortfolioContext';
 import { ToggleSwitch } from '@/components/ToggleSwitch';
 import { EnhanceWithAiControl } from '@/components/EnhanceWithAiControl';
 import { BlogRichEditor } from '@/components/BlogRichEditor';
+import { SkillCombobox } from '@/components/SkillCombobox';
 
 type BlogSubTab = 'posts' | 'giscus';
 type PostFilter = 'all' | 'published' | 'scheduled' | 'draft' | 'hidden';
@@ -111,6 +113,7 @@ export function BlogManager() {
   const [isHidden, setIsHidden] = useState(false);
   const [allowComments, setAllowComments] = useState(true);
   const [isFeatured, setIsFeatured] = useState(false);
+  const [notifySubscribers, setNotifySubscribers] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [savingPost, setSavingPost] = useState(false);
 
@@ -284,6 +287,7 @@ export function BlogManager() {
     setIsHidden(false);
     setAllowComments(true);
     setIsFeatured(false);
+    setNotifySubscribers(false);
     setMetaTitle('');
     setMetaDescription('');
     setSeoKeywordsInput('');
@@ -308,6 +312,7 @@ export function BlogManager() {
     setIsHidden(post.is_hidden);
     setAllowComments(post.allow_comments);
     setIsFeatured(post.is_featured);
+    setNotifySubscribers(false);
     setMetaTitle(post.meta_title || '');
     setMetaDescription(post.meta_description || '');
     setSeoKeywordsInput((post.seo_keywords ?? []).join(', '));
@@ -493,7 +498,52 @@ export function BlogManager() {
       });
       pushToast('success', editingId ? 'Blog post updated.' : 'Blog post created.');
       if (data) {
-        loadPostIntoEditor(mapBlogPostRow(data as Record<string, unknown>));
+        const savedPost = mapBlogPostRow(data as Record<string, unknown>);
+        await syncLinkedSkillsByName(
+          { table: 'blog_skills', fkColumn: 'blog_post_id' },
+          savedPost.id,
+          tags
+        );
+        if (isPublishedBool && !isHidden && notifySubscribers) {
+          try {
+            const { data: broadcastData, error: broadcastErr } =
+              await supabase.functions.invoke<{
+                ok?: boolean;
+                sent?: number;
+                failed?: number;
+                message?: string;
+                error?: string;
+              }>('notify-subscribers', {
+                body: { post_id: savedPost.id },
+              });
+            if (broadcastErr || broadcastData?.ok === false) {
+              pushToast(
+                'error',
+                broadcastData?.error ||
+                  getErrorMessage(
+                    broadcastErr,
+                    'Post saved, but subscriber email broadcast failed.'
+                  )
+              );
+            } else {
+              pushToast(
+                'success',
+                broadcastData?.message || 'Subscriber email alerts sent.'
+              );
+            }
+          } catch (broadcastEx) {
+            pushToast(
+              'error',
+              getErrorMessage(
+                broadcastEx,
+                'Post saved, but subscriber email broadcast failed.'
+              )
+            );
+          } finally {
+            setNotifySubscribers(false);
+          }
+        }
+        loadPostIntoEditor(savedPost);
       }
       await loadBlogData();
       await refreshPortfolio();
@@ -960,15 +1010,15 @@ export function BlogManager() {
 
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="sm:col-span-2">
-                <label className="block text-xs text-zinc-600 dark:text-zinc-400">
-                  Tags (comma-separated)
-                </label>
-                <input
-                  type="text"
-                  value={tagsInput}
-                  onChange={(e) => setTagsInput(e.target.value)}
-                  placeholder="cybersecurity, systems, rust, ebpf"
-                  className="cms-input mt-1 w-full rounded-md px-3 py-2 font-mono text-xs"
+                <SkillCombobox
+                  label="Tags & Skills"
+                  selected={tagsInput
+                    .split(',')
+                    .map((t) => t.trim())
+                    .filter(Boolean)}
+                  onChange={(next) => setTagsInput(next.join(', '))}
+                  defaultCategory="Security"
+                  placeholder="Search or create skills/tags (e.g., eBPF, Metasploit, Rust)..."
                 />
               </div>
 
@@ -1141,6 +1191,19 @@ export function BlogManager() {
                   onChange={() => setIsFeatured((v) => !v)}
                   label="Featured"
                 />
+              </div>
+
+              <div className="border-t border-zinc-200 pt-3 dark:border-white/10">
+                <ToggleSwitch
+                  checked={notifySubscribers}
+                  onChange={() => setNotifySubscribers((v) => !v)}
+                  disabled={status !== 'published' || isHidden}
+                  label="Send email alert to confirmed subscribers"
+                />
+                <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Defaults to OFF on edits to prevent accidental re-sends. Only triggers when
+                  status is Published and the post is publicly visible.
+                </p>
               </div>
             </div>
 

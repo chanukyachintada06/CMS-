@@ -8,3 +8,12 @@ verify_jwt = false
 
 [functions.b2-storage]
 verify_jwt = false
+
+[functions.subscribe]
+verify_jwt = false
+
+[functions.confirm-subscription]
+verify_jwt = false
+
+[functions.unsubscribe]
+verify_jwt = false

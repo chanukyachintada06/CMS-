@@ -12,7 +12,9 @@ import {
 import { useComposer } from '@/context/ComposerContext';
 import { usePortfolio } from '@/context/PortfolioContext';
 import { ToggleSwitch } from '@/components/ToggleSwitch';
-import { EnhanceWithAiControl } from '@/components/EnhanceWithAiControl';
+import { BlogRichEditor } from '@/components/BlogRichEditor';
+import { SkillCombobox } from '@/components/SkillCombobox';
+import { loadLinkedSkillNames, syncLinkedSkillsByName } from '@/lib/skillGraph';
 
 type FilterCategory = 'all' | AchievementCategory;
 
@@ -34,6 +36,7 @@ export function AchievementsManager() {
   const [dateLabel, setDateLabel] = useState('');
   const [description, setDescription] = useState('');
   const [credentialUrl, setCredentialUrl] = useState('');
+  const [linkedSkills, setLinkedSkills] = useState<string[]>([]);
   const [displayOrder, setDisplayOrder] = useState(1);
   const [isVisible, setIsVisible] = useState(true);
   const [descVisible, setDescVisible] = useState(true);
@@ -91,6 +94,7 @@ export function AchievementsManager() {
     setDateLabel('');
     setDescription('');
     setCredentialUrl('');
+    setLinkedSkills([]);
     setDisplayOrder(items.length + 1);
     setIsVisible(true);
     setDescVisible(true);
@@ -105,6 +109,13 @@ export function AchievementsManager() {
     setDateLabel(item.date_label || '');
     setDescription(item.description || '');
     setCredentialUrl(item.credential_url || '');
+    setLinkedSkills([]);
+    void loadLinkedSkillNames(
+      { table: 'certificate_skills', fkColumn: 'achievement_id' },
+      item.id
+    ).then((names) => {
+      if (names) setLinkedSkills(names);
+    });
     setDisplayOrder(item.display_order ?? 1);
     setIsVisible(item.is_visible);
     setDescVisible(item.description_visible);
@@ -130,13 +141,22 @@ export function AchievementsManager() {
       description_visible: descVisible,
     };
 
-    const { error } = editingId
-      ? await supabase.from('achievements').update(payload).eq('id', editingId)
-      : await supabase.from('achievements').insert(payload);
+    const { data: savedRow, error } = editingId
+      ? await supabase.from('achievements').update(payload).eq('id', editingId).select('id').single()
+      : await supabase.from('achievements').insert(payload).select('id').single();
 
     if (error) {
       pushToast('error', error.message);
       return;
+    }
+
+    const savedId = editingId || (savedRow?.id as string | undefined);
+    if (savedId) {
+      await syncLinkedSkillsByName(
+        { table: 'certificate_skills', fkColumn: 'achievement_id' },
+        savedId,
+        linkedSkills
+      );
     }
 
     void recordAdminAuditLog({
@@ -349,20 +369,22 @@ export function AchievementsManager() {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs text-zinc-600 dark:text-zinc-400">Description</label>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="cms-input mt-1 w-full rounded-md px-3 py-2 text-sm"
-            />
-            <EnhanceWithAiControl
-              value={description}
-              fieldContext={`${category} description${title ? ` for "${title}"` : ''}`}
-              onApply={setDescription}
-            />
-          </div>
+          <BlogRichEditor
+            label="Description"
+            value={description}
+            onChange={setDescription}
+            aiFieldContext={`${category} description${title ? ` for "${title}"` : ''}`}
+            minHeightClass="min-h-[150px]"
+            allowImageUpload={false}
+          />
+
+          <SkillCombobox
+            label="Linked Skills (certificate_skills junction)"
+            selected={linkedSkills}
+            onChange={setLinkedSkills}
+            defaultCategory="Security"
+            placeholder="Search or create skills demonstrated by this certificate..."
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-zinc-200 pt-4 dark:border-white/10">
             <div className="flex flex-wrap items-center gap-5">

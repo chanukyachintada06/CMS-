@@ -243,7 +243,7 @@ export function CvManager() {
         targetTable: 'cv_profiles',
         details: `Uploaded CV PDF to portfolio-assets`,
       });
-      pushToast('success', 'CV PDF uploaded to portfolio-assets.');
+      pushToast('success', 'CV PDF uploaded (admin-only under portfolio-assets/cv/).');
       await loadProfiles();
       await refreshPortfolio();
     } catch (err) {
@@ -348,9 +348,16 @@ export function CvManager() {
             </h3>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
               Parses <code className="font-mono">.docx</code> client-side, strips emails,
-              10–13 digit phones, 6-digit PINs, and custom address strings, publishes
-              sanitized HTML to <code className="font-mono">/cv</code>, and optionally
-              uploads a public CV PDF to <code className="font-mono">portfolio-assets</code>.
+              10–13 digit phones, 6-digit PINs, and custom address strings, and publishes
+              sanitized HTML to <code className="font-mono">/cv</code> (where visitors can
+              use <strong>Print / Save as PDF</strong>).
+            </p>
+            <p className="mt-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+              <strong>Privacy Note:</strong> Uploaded CV PDFs are stored under{' '}
+              <code className="font-mono">portfolio-assets/cv/</code> and locked to{' '}
+              <strong>admin-only</strong> access via RLS (not shown publicly on{' '}
+              <code className="font-mono">/cv</code>). Only replace with a manually
+              privacy-scrubbed PDF if you ever intentionally re-enable public PDF links.
             </p>
             {isSafeHttpsUrl(pdfUrl) && (
               <a
@@ -360,7 +367,7 @@ export function CvManager() {
                 className="mt-1.5 inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-zinc-700 hover:underline dark:text-zinc-300"
               >
                 <FileText className="h-3 w-3" />
-                <span>Public CV PDF linked in portfolio-assets</span>
+                <span>Admin-only CV PDF linked in portfolio-assets/cv/</span>
                 <ExternalLink className="h-3 w-3" />
               </a>
             )}

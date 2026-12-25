@@ -25,6 +25,7 @@ const CORE_SLUGS = new Set([
   'privacy-policy',
   'terms-and-conditions',
   'information-sharing',
+  'email-notifications-policy',
 ]);
 
 function normalizeSlug(input: string): string {

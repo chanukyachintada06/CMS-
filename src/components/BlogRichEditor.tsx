@@ -5,6 +5,8 @@ import {
   Eye,
   FileCode2,
   ImagePlus,
+  IndentDecrease,
+  IndentIncrease,
   Italic,
   Link2,
   List,
@@ -16,10 +18,12 @@ import {
   X,
 } from 'lucide-react';
 import { uploadBlogMediaToB2 } from '@/lib/b2';
+import type { AiEnhanceTone } from '@/lib/ai';
 import { getErrorMessage, uploadPublicPortfolioAsset } from '@/lib/supabase';
 import {
   extractPlainTextFromBlog,
   isLikelyHtml,
+  looksLikeMarkdown,
   markdownToBlogHtml,
   sanitizeBlogHtml,
 } from '@/utils/blogContent';
@@ -27,11 +31,27 @@ import { useComposer } from '@/context/ComposerContext';
 import { EnhanceWithAiControl } from '@/components/EnhanceWithAiControl';
 
 type FontChoice = 'sans' | 'serif' | 'mono';
+type BulletShape = 'disc' | 'circle' | 'chevron' | 'square';
+type OrderedStyle = '1' | 'i' | 'I' | 'a' | 'A';
+
+const ORDERED_CLASS_BY_TYPE: Record<OrderedStyle, string> = {
+  '1': 'blog-ol-decimal',
+  i: 'blog-ol-lower-roman',
+  I: 'blog-ol-upper-roman',
+  a: 'blog-ol-lower-alpha',
+  A: 'blog-ol-upper-alpha',
+};
 
 interface BlogRichEditorProps {
   value: string;
   onChange: (nextHtml: string) => void;
   postTitle?: string;
+  label?: string;
+  aiFieldContext?: string;
+  aiDefaultTone?: AiEnhanceTone;
+  minHeightClass?: string;
+  allowImageUpload?: boolean;
+  showAiControl?: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -51,6 +71,12 @@ export function BlogRichEditor({
   value,
   onChange,
   postTitle,
+  label = 'Article Content (Rich Text Editor)',
+  aiFieldContext,
+  aiDefaultTone = 'technical',
+  minHeightClass = 'min-h-[280px]',
+  allowImageUpload = true,
+  showAiControl = true,
 }: BlogRichEditorProps) {
   const { pushToast } = useComposer();
   const editorRef = useRef<HTMLDivElement | null>(null);
@@ -59,6 +85,9 @@ export function BlogRichEditor({
 
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
   const [fontChoice, setFontChoice] = useState<FontChoice>('sans');
+  const [bulletShape, setBulletShape] = useState<BulletShape>('disc');
+  const [orderedStyle, setOrderedStyle] = useState<OrderedStyle>('1');
+  const [orderedStart, setOrderedStart] = useState<number>(1);
   const [uploadingImage, setUploadingImage] = useState(false);
 
   // Hyperlink modal state
@@ -119,6 +148,93 @@ export function BlogRichEditor({
 
   const handleBlockFormat = (tag: 'p' | 'h1' | 'h2' | 'h3' | 'blockquote') => {
     runExec('formatBlock', tag === 'p' ? 'P' : tag.toUpperCase());
+  };
+
+  const getActiveListElement = (tagName: 'UL' | 'OL'): HTMLElement | null => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !editorRef.current) return null;
+    let node: Node | null = sel.anchorNode;
+    while (node && node !== editorRef.current) {
+      if (node instanceof HTMLElement && node.tagName === tagName) {
+        return node;
+      }
+      node = node.parentNode;
+    }
+    return null;
+  };
+
+  const applyBulletShape = (shape: BulletShape) => {
+    setBulletShape(shape);
+    if (mode !== 'edit') setMode('edit');
+    restoreSelection();
+    let ul = getActiveListElement('UL');
+    if (!ul) {
+      document.execCommand('insertUnorderedList', false);
+      ul = getActiveListElement('UL');
+    }
+    if (ul) {
+      ul.setAttribute('data-bullet', shape);
+      ul.classList.remove(
+        'blog-bullet-disc',
+        'blog-bullet-circle',
+        'blog-bullet-chevron',
+        'blog-bullet-square'
+      );
+      ul.classList.add(`blog-bullet-${shape}`);
+    }
+    saveSelection();
+    emitEditorChange();
+  };
+
+  const applyOrderedStyle = (style: OrderedStyle, startVal = orderedStart) => {
+    setOrderedStyle(style);
+    if (mode !== 'edit') setMode('edit');
+    restoreSelection();
+    let ol = getActiveListElement('OL');
+    if (!ol) {
+      document.execCommand('insertOrderedList', false);
+      ol = getActiveListElement('OL');
+    }
+    if (ol) {
+      ol.setAttribute('type', style);
+      ol.classList.remove(
+        'blog-ol-decimal',
+        'blog-ol-lower-roman',
+        'blog-ol-upper-roman',
+        'blog-ol-lower-alpha',
+        'blog-ol-upper-alpha'
+      );
+      ol.classList.add(ORDERED_CLASS_BY_TYPE[style]);
+      const safeStart = Math.max(1, Math.floor(Number(startVal) || 1));
+      if (safeStart > 1) {
+        ol.setAttribute('start', String(safeStart));
+      } else {
+        ol.removeAttribute('start');
+      }
+    }
+    saveSelection();
+    emitEditorChange();
+  };
+
+  const handleOrderedStartChange = (rawValue: string) => {
+    const parsed = Math.max(1, Math.floor(Number(rawValue) || 1));
+    setOrderedStart(parsed);
+    const ol = getActiveListElement('OL');
+    if (ol) {
+      if (parsed > 1) {
+        ol.setAttribute('start', String(parsed));
+      } else {
+        ol.removeAttribute('start');
+      }
+      emitEditorChange();
+    }
+  };
+
+  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      runExec(e.shiftKey ? 'outdent' : 'indent');
+    }
   };
 
   const handleFontChange = (nextFont: FontChoice) => {
@@ -241,6 +357,27 @@ export function BlogRichEditor({
     setUploadingImage(false);
   };
 
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const plainText = e.clipboardData?.getData('text/plain') || '';
+    const htmlData = e.clipboardData?.getData('text/html') || '';
+    if (!plainText) return;
+
+    // Detect if pasted clipboard is plain Markdown or unformatted wrapper HTML containing Markdown
+    const hasRichHtmlFormatting =
+      htmlData &&
+      /<\/?(h[1-4]|strong|b|em|i|u|s|del|ul|ol|li|blockquote|pre|code|a|img|table)\b/i.test(
+        htmlData
+      );
+
+    if (!hasRichHtmlFormatting && looksLikeMarkdown(plainText)) {
+      e.preventDefault();
+      const converted = sanitizeBlogHtml(markdownToBlogHtml(plainText));
+      document.execCommand('insertHTML', false, converted);
+      saveSelection();
+      emitEditorChange();
+    }
+  };
+
   const toolbarBtnClass =
     'cms-btn-secondary inline-flex h-7 w-7 items-center justify-center rounded text-xs disabled:opacity-40';
 
@@ -250,7 +387,7 @@ export function BlogRichEditor({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-          Article Content (Rich Text Editor)
+          {label}
         </label>
 
         <div className="flex items-center gap-1">
@@ -351,19 +488,77 @@ export function BlogRichEditor({
             type="button"
             title="Bullet List"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runExec('insertUnorderedList')}
+            onClick={() => applyBulletShape(bulletShape)}
             className={toolbarBtnClass}
           >
             <List className="h-3.5 w-3.5" />
           </button>
+          <select
+            value={bulletShape}
+            onMouseDown={() => saveSelection()}
+            onChange={(e) => applyBulletShape(e.target.value as BulletShape)}
+            aria-label="Bullet list shape"
+            title="Bullet list shape"
+            className="cms-input h-7 rounded px-1.5 font-mono text-[11px]"
+          >
+            <option value="disc">• Disc</option>
+            <option value="circle">○ Circle</option>
+            <option value="chevron">&gt; Chevron</option>
+            <option value="square">▪ Square</option>
+          </select>
+
           <button
             type="button"
             title="Numbered List"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runExec('insertOrderedList')}
+            onClick={() => applyOrderedStyle(orderedStyle, orderedStart)}
             className={toolbarBtnClass}
           >
             <ListOrdered className="h-3.5 w-3.5" />
+          </button>
+          <select
+            value={orderedStyle}
+            onMouseDown={() => saveSelection()}
+            onChange={(e) => applyOrderedStyle(e.target.value as OrderedStyle, orderedStart)}
+            aria-label="Ordered list style"
+            title="Ordered list style"
+            className="cms-input h-7 rounded px-1.5 font-mono text-[11px]"
+          >
+            <option value="1">1, 2, 3</option>
+            <option value="i">i, ii, iii</option>
+            <option value="I">I, II, III</option>
+            <option value="a">a, b, c</option>
+            <option value="A">A, B, C</option>
+          </select>
+          <input
+            type="number"
+            min={1}
+            max={999}
+            value={orderedStart}
+            onMouseDown={() => saveSelection()}
+            onChange={(e) => handleOrderedStartChange(e.target.value)}
+            aria-label="Ordered list start number"
+            title="Start / jump numbering"
+            className="cms-input h-7 w-12 rounded px-1.5 text-center font-mono text-[11px]"
+          />
+
+          <button
+            type="button"
+            title="Indent (Tab)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runExec('indent')}
+            className={toolbarBtnClass}
+          >
+            <IndentIncrease className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Outdent (Shift+Tab)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runExec('outdent')}
+            className={toolbarBtnClass}
+          >
+            <IndentDecrease className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -405,21 +600,23 @@ export function BlogRichEditor({
             <Link2 className="h-3.5 w-3.5" />
           </button>
 
-          <label
-            title="Insert Image (Backblaze B2)"
-            onMouseDown={() => saveSelection()}
-            className="cms-btn-secondary inline-flex h-7 cursor-pointer items-center gap-1 rounded px-2 text-[11px] font-medium"
-          >
-            <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{uploadingImage ? 'Uploading...' : 'Image'}</span>
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              disabled={uploadingImage}
-              onChange={handleInlineImageUpload}
-              className="hidden"
-            />
-          </label>
+          {allowImageUpload && (
+            <label
+              title="Insert Image (Backblaze B2)"
+              onMouseDown={() => saveSelection()}
+              className="cms-btn-secondary inline-flex h-7 cursor-pointer items-center gap-1 rounded px-2 text-[11px] font-medium"
+            >
+              <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{uploadingImage ? 'Uploading...' : 'Image'}</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                disabled={uploadingImage}
+                onChange={handleInlineImageUpload}
+                className="hidden"
+              />
+            </label>
+          )}
         </div>
       )}
 
@@ -480,15 +677,17 @@ export function BlogRichEditor({
           contentEditable
           suppressContentEditableWarning
           onInput={emitEditorChange}
+          onPaste={handlePaste}
+          onKeyDown={handleEditorKeyDown}
           onBlur={saveSelection}
           onKeyUp={saveSelection}
           onMouseUp={saveSelection}
-          aria-label="Rich blog article editor"
-          className={`cms-input blog-prose blog-font-${fontChoice} min-h-[280px] max-h-[520px] overflow-y-auto rounded-b-lg p-4 text-sm focus:outline-none`}
+          aria-label={label}
+          className={`cms-input blog-prose blog-font-${fontChoice} ${minHeightClass} max-h-[520px] overflow-y-auto rounded-b-lg p-4 text-sm focus:outline-none`}
         />
       ) : (
         <div
-          className={`cms-surface-subtle blog-prose blog-font-${fontChoice} min-h-[280px] max-h-[520px] overflow-y-auto rounded-lg p-5`}
+          className={`cms-surface-subtle blog-prose blog-font-${fontChoice} ${minHeightClass} max-h-[520px] overflow-y-auto rounded-lg p-5`}
           dangerouslySetInnerHTML={{
             __html:
               previewHtml ||
@@ -498,19 +697,24 @@ export function BlogRichEditor({
       )}
 
       {/* Enhance with AI */}
-      <EnhanceWithAiControl
-        value={extractPlainTextFromBlog(value)}
-        fieldContext={`Technical blog article content (preserve structure and clarity)${postTitle ? ` titled "${postTitle}"` : ''}`}
-        defaultTone="technical"
-        onApply={(enhancedText) => {
-          const nextHtml = sanitizeBlogHtml(enhancedText);
-          lastSyncedValueRef.current = nextHtml;
-          if (editorRef.current) {
-            editorRef.current.innerHTML = nextHtml;
+      {showAiControl && (
+        <EnhanceWithAiControl
+          value={extractPlainTextFromBlog(value)}
+          fieldContext={
+            aiFieldContext ||
+            `Technical blog article content (preserve structure and clarity)${postTitle ? ` titled "${postTitle}"` : ''}`
           }
-          onChange(nextHtml);
-        }}
-      />
+          defaultTone={aiDefaultTone}
+          onApply={(enhancedText) => {
+            const nextHtml = sanitizeBlogHtml(enhancedText);
+            lastSyncedValueRef.current = nextHtml;
+            if (editorRef.current) {
+              editorRef.current.innerHTML = nextHtml;
+            }
+            onChange(nextHtml);
+          }}
+        />
+      )}
     </div>
   );
 }

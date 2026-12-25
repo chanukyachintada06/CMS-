@@ -38,6 +38,9 @@ const ALLOWED_BLOG_ATTR = [
   'alt',
   'class',
   'data-font',
+  'data-bullet',
+  'start',
+  'type',
   'draggable',
 ];
 
@@ -45,6 +48,28 @@ export function isLikelyHtml(value: string): boolean {
   return /<\/?(p|h[1-4]|ul|ol|li|blockquote|pre|code|strong|b|em|i|u|s|del|strike|a|img|div|span|br)\b[^>]*>/i.test(
     value
   );
+}
+
+export function looksLikeMarkdown(value: string): boolean {
+  if (!value || !value.trim()) return false;
+  const text = value.trim();
+  const patterns: RegExp[] = [
+    /(^|\n)\s{0,3}#{1,4}\s+\S+/, // headings
+    /(^|\n)\s*```/, // fenced code block
+    /(^|\n)\s*[-*]\s+\S+/, // bullet list
+    /(^|\n)\s*\d+\.\s+\S+/, // ordered list
+    /(^|\n)\s*>\s+\S+/, // blockquote
+    /\*\*[^*\n]+\*\*/, // bold
+    /~~[^~\n]+~~/, // strikethrough
+    /\[[^\]\n]+\]\((?:https?:\/\/|\/)[^)\s]+\)/, // markdown link
+    /`[^`\n]+`/, // inline code
+  ];
+  let hits = 0;
+  for (const re of patterns) {
+    if (re.test(text)) hits += 1;
+    if (hits >= 1) return true;
+  }
+  return false;
 }
 
 function escapeHtml(text: string): string {

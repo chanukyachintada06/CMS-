@@ -20,6 +20,31 @@ import { usePortfolio } from '@/context/PortfolioContext';
 import { ToggleSwitch } from '@/components/ToggleSwitch';
 import { CvManager } from '@/components/CvManager';
 import { EnhanceWithAiControl } from '@/components/EnhanceWithAiControl';
+import { BlogRichEditor } from '@/components/BlogRichEditor';
+import { SkillCombobox } from '@/components/SkillCombobox';
+import { loadLinkedSkillNames, syncLinkedSkillsByName } from '@/lib/skillGraph';
+import { extractPlainTextFromBlog, isLikelyHtml } from '@/utils/blogContent';
+
+function parseRichHighlights(raw: string): string[] {
+  if (!raw.trim()) return [];
+  if (!isLikelyHtml(raw)) {
+    return raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+  }
+  if (typeof window !== 'undefined') {
+    const doc = new DOMParser().parseFromString(raw, 'text/html');
+    const items = Array.from(doc.querySelectorAll('li'))
+      .map((li) => (li.textContent || '').trim())
+      .filter(Boolean);
+    if (items.length > 0) return items;
+  }
+  return extractPlainTextFromBlog(raw)
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+}
 
 type SubPanel = 'bio' | 'skills' | 'experience' | 'cv';
 
@@ -116,6 +141,7 @@ export function ProfileSkillsManager() {
   const [expCurrent, setExpCurrent] = useState(false);
   const [expSummary, setExpSummary] = useState('');
   const [expHighlights, setExpHighlights] = useState('');
+  const [expSkills, setExpSkills] = useState<string[]>([]);
   const [expOrder, setExpOrder] = useState(1);
   const [expVisible, setExpVisible] = useState(true);
   const [expDescVisible, setExpDescVisible] = useState(true);
@@ -468,6 +494,7 @@ export function ProfileSkillsManager() {
     setExpCurrent(false);
     setExpSummary('');
     setExpHighlights('');
+    setExpSkills([]);
     setExpOrder(experience.length + 1);
     setExpVisible(true);
     setExpDescVisible(true);
@@ -493,23 +520,29 @@ export function ProfileSkillsManager() {
       is_current: expCurrent,
       period,
       summary: expSummary.trim() || null,
-      highlights: expHighlights
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean),
+      highlights: parseRichHighlights(expHighlights),
       display_order: orderNum,
       sort_order: orderNum,
       is_visible: expVisible,
       description_visible: expDescVisible,
     };
 
-    const { error } = editingExpId
-      ? await supabase.from('experience').update(payload).eq('id', editingExpId)
-      : await supabase.from('experience').insert(payload);
+    const { data: savedRow, error } = editingExpId
+      ? await supabase.from('experience').update(payload).eq('id', editingExpId).select('id').single()
+      : await supabase.from('experience').insert(payload).select('id').single();
 
     if (error) {
       pushToast('error', error.message);
       return;
+    }
+
+    const savedId = editingExpId || (savedRow?.id as string | undefined);
+    if (savedId) {
+      await syncLinkedSkillsByName(
+        { table: 'experience_skills', fkColumn: 'experience_id' },
+        savedId,
+        expSkills
+      );
     }
     void recordAdminAuditLog({
       action: editingExpId ? 'experience_updated' : 'experience_created',
@@ -737,22 +770,14 @@ export function ProfileSkillsManager() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs text-zinc-600 dark:text-zinc-400">
-                Bio / Intro Description
-              </label>
-              <textarea
-                rows={4}
-                value={secDesc}
-                onChange={(e) => setSecDesc(e.target.value)}
-                className="cms-input mt-1 w-full rounded-md px-3 py-2 text-sm"
-              />
-              <EnhanceWithAiControl
-                value={secDesc}
-                fieldContext={`${selectedKey} section bio / intro description`}
-                onApply={setSecDesc}
-              />
-            </div>
+            <BlogRichEditor
+              label="Bio / Intro Description"
+              value={secDesc}
+              onChange={setSecDesc}
+              aiFieldContext={`${selectedKey} section bio / intro description`}
+              minHeightClass="min-h-[150px]"
+              allowImageUpload={false}
+            />
 
             {(selectedKey === 'hero' || selectedKey === 'about' || Boolean(secImageUrl)) && (
               <div className="cms-surface-subtle space-y-3 rounded-lg p-4">
@@ -1080,38 +1105,31 @@ export function ProfileSkillsManager() {
               />
               <span>Current Role</span>
             </label>
-            <div>
-              <label className="block text-xs text-zinc-600 dark:text-zinc-400">Summary</label>
-              <textarea
-                rows={2}
-                value={expSummary}
-                onChange={(e) => setExpSummary(e.target.value)}
-                className="cms-input mt-1 w-full rounded-md px-3 py-2 text-sm"
-              />
-              <EnhanceWithAiControl
-                value={expSummary}
-                fieldContext={`Experience role summary${expRole ? ` for ${expRole}` : ''}${expCompany ? ` at ${expCompany}` : ''}`}
-                defaultTone="executive"
-                onApply={setExpSummary}
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-zinc-600 dark:text-zinc-400">
-                Highlights (one bullet per line)
-              </label>
-              <textarea
-                rows={3}
-                value={expHighlights}
-                onChange={(e) => setExpHighlights(e.target.value)}
-                className="cms-input mt-1 w-full rounded-md px-3 py-2 text-xs"
-              />
-              <EnhanceWithAiControl
-                value={expHighlights}
-                fieldContext="Experience impact highlights (return one concise bullet per newline without leading dash or bullet characters)"
-                defaultTone="technical"
-                onApply={setExpHighlights}
-              />
-            </div>
+            <BlogRichEditor
+              label="Summary"
+              value={expSummary}
+              onChange={setExpSummary}
+              aiFieldContext={`Experience role summary${expRole ? ` for ${expRole}` : ''}${expCompany ? ` at ${expCompany}` : ''}`}
+              aiDefaultTone="executive"
+              minHeightClass="min-h-[130px]"
+              allowImageUpload={false}
+            />
+            <BlogRichEditor
+              label="Highlights (bullets or one line per item)"
+              value={expHighlights}
+              onChange={setExpHighlights}
+              aiFieldContext="Experience impact highlights (return concise bullet points)"
+              aiDefaultTone="technical"
+              minHeightClass="min-h-[140px]"
+              allowImageUpload={false}
+            />
+            <SkillCombobox
+              label="Linked Skills (experience_skills junction)"
+              selected={expSkills}
+              onChange={setExpSkills}
+              defaultCategory="Operating Systems"
+              placeholder="Search or create skills used in this role..."
+            />
             <div className="flex flex-wrap gap-4 pt-1">
               <ToggleSwitch
                 checked={expVisible}
@@ -1171,6 +1189,13 @@ export function ProfileSkillsManager() {
                         setExpHighlights(
                           Array.isArray(item.highlights) ? item.highlights.join('\n') : ''
                         );
+                        setExpSkills([]);
+                        void loadLinkedSkillNames(
+                          { table: 'experience_skills', fkColumn: 'experience_id' },
+                          item.id
+                        ).then((names) => {
+                          if (names) setExpSkills(names);
+                        });
                         setExpOrder(item.display_order);
                         setExpVisible(item.is_visible);
                         setExpDescVisible(item.description_visible);

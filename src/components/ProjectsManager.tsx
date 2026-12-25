@@ -23,6 +23,9 @@ import { useComposer } from '@/context/ComposerContext';
 import { usePortfolio } from '@/context/PortfolioContext';
 import { ToggleSwitch } from '@/components/ToggleSwitch';
 import { EnhanceWithAiControl } from '@/components/EnhanceWithAiControl';
+import { BlogRichEditor } from '@/components/BlogRichEditor';
+import { SkillCombobox } from '@/components/SkillCombobox';
+import { syncLinkedSkillsByName } from '@/lib/skillGraph';
 
 async function uploadPortfolioMedia(file: File): Promise<string> {
   return uploadPublicPortfolioAsset(file, 'projects');
@@ -165,13 +168,22 @@ export function ProjectsManager() {
       is_featured: isFeatured,
     };
 
-    const { error } = editingId
-      ? await supabase.from('projects').update(payload).eq('id', editingId)
-      : await supabase.from('projects').insert(payload);
+    const { data: savedRow, error } = editingId
+      ? await supabase.from('projects').update(payload).eq('id', editingId).select('id').single()
+      : await supabase.from('projects').insert(payload).select('id').single();
 
     if (error) {
       pushToast('error', error.message);
       return;
+    }
+
+    const savedId = editingId || (savedRow?.id as string | undefined);
+    if (savedId) {
+      await syncLinkedSkillsByName(
+        { table: 'project_skills', fkColumn: 'project_id' },
+        savedId,
+        payload.tech_stack
+      );
     }
 
     void recordAdminAuditLog({
@@ -363,16 +375,16 @@ export function ProjectsManager() {
                 className="cms-input mt-1 w-full rounded-md px-3 py-2 font-mono text-xs"
               />
             </div>
-            <div>
-              <label className="block text-xs text-zinc-600 dark:text-zinc-400">
-                Tech Stack (comma separated)
-              </label>
-              <input
-                type="text"
-                value={techStack}
-                onChange={(e) => setTechStack(e.target.value)}
-                placeholder="TypeScript, Go, Postgres, Redis"
-                className="cms-input mt-1 w-full rounded-md px-3 py-2 font-mono text-xs"
+            <div className="sm:col-span-2">
+              <SkillCombobox
+                label="Tech Stack & Skills"
+                selected={techStack
+                  .split(',')
+                  .map((t) => t.trim())
+                  .filter(Boolean)}
+                onChange={(next) => setTechStack(next.join(', '))}
+                defaultCategory={category.trim() || 'Engineering'}
+                placeholder="Search skills (e.g., Metasploit, TypeScript, Go)..."
               />
             </div>
             <div>
@@ -403,36 +415,24 @@ export function ProjectsManager() {
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs text-zinc-600 dark:text-zinc-400">Full Description</label>
-              <textarea
-                rows={4}
-                value={fullDesc}
-                onChange={(e) => setFullDesc(e.target.value)}
-                className="cms-input mt-1 w-full rounded-md px-3 py-2 text-sm"
-              />
-              <EnhanceWithAiControl
-                value={fullDesc}
-                fieldContext={`Project full description${title ? ` for "${title}"` : ''}`}
-                onApply={setFullDesc}
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-zinc-600 dark:text-zinc-400">Architecture Notes</label>
-              <textarea
-                rows={4}
-                value={archNotes}
-                onChange={(e) => setArchNotes(e.target.value)}
-                className="cms-input mt-1 w-full rounded-md px-3 py-2 font-mono text-xs"
-              />
-              <EnhanceWithAiControl
-                value={archNotes}
-                fieldContext={`Project architecture and systems notes${title ? ` for "${title}"` : ''}`}
-                defaultTone="technical"
-                onApply={setArchNotes}
-              />
-            </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <BlogRichEditor
+              label="Full Description"
+              value={fullDesc}
+              onChange={setFullDesc}
+              aiFieldContext={`Project full description${title ? ` for "${title}"` : ''}`}
+              minHeightClass="min-h-[180px]"
+              allowImageUpload={false}
+            />
+            <BlogRichEditor
+              label="Architecture Notes"
+              value={archNotes}
+              onChange={setArchNotes}
+              aiFieldContext={`Project architecture and systems notes${title ? ` for "${title}"` : ''}`}
+              aiDefaultTone="technical"
+              minHeightClass="min-h-[180px]"
+              allowImageUpload={false}
+            />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
