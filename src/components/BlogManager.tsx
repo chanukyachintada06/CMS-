@@ -85,7 +85,15 @@ const DEFAULT_GISCUS: BlogGiscusConfig = {
   category_id: '',
 };
 
-export function BlogManager() {
+export interface BlogManagerProps {
+  initialEditPostId?: string | null;
+  onConsumedInitialPost?: () => void;
+}
+
+export function BlogManager({
+  initialEditPostId,
+  onConsumedInitialPost,
+}: BlogManagerProps = {}) {
   const { pushToast } = useComposer();
   const { refreshPortfolio } = usePortfolio();
 
@@ -296,7 +304,7 @@ export function BlogManager() {
     setSeoLocked(false);
   };
 
-  const loadPostIntoEditor = (post: BlogPost) => {
+  const loadPostIntoEditor = useCallback((post: BlogPost) => {
     setEditingId(post.id);
     setTitle(post.title);
     setSlug(post.slug);
@@ -320,7 +328,16 @@ export function BlogManager() {
     setCanonicalUrl(post.canonical_url || '');
     setSeoLocked(Boolean(post.seo_locked));
     setSubTab('posts');
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!initialEditPostId || loadingPosts) return;
+    const match = posts.find((p) => p.id === initialEditPostId);
+    if (match) {
+      loadPostIntoEditor(match);
+      onConsumedInitialPost?.();
+    }
+  }, [initialEditPostId, loadingPosts, posts, loadPostIntoEditor, onConsumedInitialPost]);
 
   const handleRegeneratePostSeo = () => {
     const cleanTitle = title.trim();

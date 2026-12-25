@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
 import {
   Award,
+  BarChart3,
   BookOpen,
   Bot,
   ExternalLink,
@@ -60,6 +61,11 @@ const LegalManager = lazy(() =>
 const BlogManager = lazy(() =>
   import('@/components/BlogManager').then((m) => ({ default: m.BlogManager }))
 );
+const AnalyticsSubscribersManager = lazy(() =>
+  import('@/components/AnalyticsSubscribersManager').then((m) => ({
+    default: m.AnalyticsSubscribersManager,
+  }))
+);
 const ChatbotTrainerManager = lazy(() =>
   import('@/components/ChatbotTrainerManager').then((m) => ({
     default: m.ChatbotTrainerManager,
@@ -87,6 +93,7 @@ type Workspace =
   | 'achievements'
   | 'profile'
   | 'blog'
+  | 'analytics'
   | 'chatbot'
   | 'seo'
   | 'legal'
@@ -103,6 +110,7 @@ export function AdminPage() {
     () => searchParams.get('preview') === '1'
   );
   const [workspace, setWorkspace] = useState<Workspace>('visibility');
+  const [blogEditPostId, setBlogEditPostId] = useState<string | null>(null);
 
   // Auth form state
   const [email, setEmail] = useState('');
@@ -566,6 +574,17 @@ export function AdminPage() {
 
             <button
               type="button"
+              onClick={() => setWorkspace('analytics')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3.5 py-2 text-xs font-medium ${
+                workspace === 'analytics' ? 'cms-tab-active' : 'cms-tab'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              <span>Analytics &amp; Subscribers</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setWorkspace('chatbot')}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3.5 py-2 text-xs font-medium ${
                 workspace === 'chatbot' ? 'cms-tab-active' : 'cms-tab'
@@ -627,7 +646,20 @@ export function AdminPage() {
             {workspace === 'projects' && <ProjectsManager />}
             {workspace === 'achievements' && <AchievementsManager />}
             {workspace === 'profile' && <ProfileSkillsManager />}
-            {workspace === 'blog' && <BlogManager />}
+            {workspace === 'blog' && (
+              <BlogManager
+                initialEditPostId={blogEditPostId}
+                onConsumedInitialPost={() => setBlogEditPostId(null)}
+              />
+            )}
+            {workspace === 'analytics' && (
+              <AnalyticsSubscribersManager
+                onOpenPost={(postId) => {
+                  setBlogEditPostId(postId);
+                  setWorkspace('blog');
+                }}
+              />
+            )}
             {workspace === 'chatbot' && <ChatbotTrainerManager />}
             {workspace === 'seo' && <SeoManager />}
             {workspace === 'legal' && <LegalManager />}
